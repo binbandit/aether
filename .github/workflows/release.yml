@@ -28,6 +28,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 'lts/*'
+          check-latest: true
 
       - name: Install conventional-changelog
         run: npm install -g conventional-changelog-cli
@@ -36,7 +37,7 @@ jobs:
         id: get_version
         run: |
           VERSION=$(date +'%Y.%m.%d')-$(git rev-parse --short HEAD)
-          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: Generate changelog
         run: |
@@ -55,30 +56,36 @@ jobs:
           KEYCHAIN_PATH=$RUNNER_TEMP/app-signing.keychain-db
 
           # Delete keychain if exists
-          security delete-keychain $KEYCHAIN_PATH || true
+          security delete-keychain "$KEYCHAIN_PATH" || true
           
           # Import certificate from secrets
-          echo -n "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o $CERTIFICATE_PATH
+          echo -n "$BUILD_CERTIFICATE_BASE64" | base64 --decode -o "$CERTIFICATE_PATH"
 
           # Create temporary keychain
-          security create-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
-          security set-keychain-settings -lut 21600 $KEYCHAIN_PATH
-          security unlock-keychain -p "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
 
           # Import certificate to keychain
-          security import $CERTIFICATE_PATH -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k $KEYCHAIN_PATH
+          security import "$CERTIFICATE_PATH" -P "$P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
           
           # Allow codesigning from this keychain
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" $KEYCHAIN_PATH
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
           
           # Add keychain to search list
-          security list-keychains -d user -s $KEYCHAIN_PATH $(security list-keychains -d user | tr -d '"')
+          keychains=("$KEYCHAIN_PATH")
+          while IFS='"' read -r _ keychain _; do
+            if [[ -n "$keychain" && "$keychain" != "$KEYCHAIN_PATH" ]]; then
+              keychains+=("$keychain")
+            fi
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "${keychains[@]}"
           
           # Set default keychain
-          security default-keychain -s $KEYCHAIN_PATH
+          security default-keychain -s "$KEYCHAIN_PATH"
           
           # Show certificate info
-          security find-identity -v -p codesigning $KEYCHAIN_PATH
+          security find-identity -v -p codesigning "$KEYCHAIN_PATH"
 
       - name: Build app
         env:
@@ -117,7 +124,7 @@ jobs:
           # Create a temporary directory for DMG creation
           mkdir dmg_temp
           # Copy the app to the temporary directory
-          cp -r Aether.app dmg_temp/
+          cp -R Aether.app dmg_temp/
           # Create the DMG
           hdiutil create -volname "Aether" -srcfolder dmg_temp -ov -format UDZO ../Aether.dmg
           # Clean up
@@ -147,7 +154,7 @@ jobs:
 
       - name: Create Release
         id: create_release
-        uses: softprops/action-gh-release@v1
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           name: Release ${{ steps.get_version.outputs.version }}
           tag_name: v${{ steps.get_version.outputs.version }}
@@ -158,4 +165,4 @@ jobs:
             build/Aether.dmg
             CHANGELOG.md
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} 
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
