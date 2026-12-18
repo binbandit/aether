@@ -28,6 +28,7 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 'lts/*'
+          check-latest: true
 
       - name: Install conventional-changelog
         run: npm install -g conventional-changelog-cli
